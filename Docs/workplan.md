@@ -10,9 +10,9 @@ Living build plan. Update **Current state** and check boxes as work proceeds; ap
 
 - **Phase:** polish after 0.2.0, driven by real runs on the dev PC and from a FAT32 thumb drive.
   Phases 0-8 are done. Still open (not blocking): winget repair on a clean / LTSC VM.
-- **Last updated:** 2026-10-25
-- **Build status:** `dotnet build` green (0 warnings); `dotnet test` green (403/403).
-  Version 0.2.6.
+- **Last updated:** 2026-12-06
+- **Build status:** `dotnet build` green (0 warnings); `dotnet test` green (431/431).
+  Version 0.2.12.
 - **Next:** see Backlog - "Close it and finish" for blocked updates, "Fresh install", then list
   polish (duplicate Store rows, VS Code extension names, ghost installs flagged when listed).
 
@@ -333,6 +333,17 @@ Living build plan. Update **Current state** and check boxes as work proceeds; ap
       uninstalls, waits for the old registration to go, and installs the newest version from the
       same catalog. "Upgrade selected" is now the primary button; "Upgrade all shown" is secondary
 - [ ] Release 0.2.8
+- [x] Upgrade within current major (dotnet-ef 10.0.14 -> 10.0.15 while 11.0.0 is out): Upgrade
+      selected and Upgrade all shown are split buttons - click for latest, the arrow for "within
+      current major"; the Available column shows the in-major version muted under a new major;
+      packages with only a new major are skipped with the reason. CLI `upgrade --within major`
+      (named or `--all`), `list` shows an "In major" column and `--json` `availableInMajor`.
+      Sources: dotnet tools (NuGet versions already fetched) and npm (`npm view <name> versions`,
+      only for packages whose newest is a new major). Verified live with dotnet-ef
+- [ ] Within current major for pipx (PyPI `releases`; `pkg==x` needs care through pipx's .cmd),
+      VS Code (full version history is large - only for extensions whose newest is a new major),
+      PowerShell Gallery (already installs a given version), winget (COM `AvailableVersions`,
+      install with a `PackageVersionId`; the index drops old versions)
 
 ## Backlog
 
@@ -434,6 +445,14 @@ Living build plan. Update **Current state** and check boxes as work proceeds; ap
   enterprise-only clients (Citrix, Omnissa, Okta, Intune Company Portal, Global Secure Access, SQL
   drivers, VSTO), and not in winget (FileZilla, DaVinci Resolve). Debloat removes ad-supported apps;
   the store must not install them.
+- **2026-12-06** - "Upgrade within current major" is a choice per click, not a saved setting: the
+  split buttons' main click always goes to latest (Upgrade all included), the arrow stays in the
+  installed major. No LTS knowledge - "current major" is whatever is installed, so after one
+  "Upgrade to latest" to 12 the next in-major upgrade stays on 12.x. Rejected: a per-package
+  "stay on major" hold (the user rarely uses Upgrade all), an LTS track (would hard-code what LTS
+  means per ecosystem), two version columns (makes "Upgrade selected" ambiguous). A source fills
+  `AvailableInMajor` only when it can install a given version, so the batch never asks one that
+  cannot.
 - **2026-10-25** - Background checks run only while Updatr is open - no scheduled task or tray
   process, which would leave state on the machine. The app check is a quiet listing (one winget
   worker) because winget offers no cheap "anything new?" query; see Known edges for why load matters.

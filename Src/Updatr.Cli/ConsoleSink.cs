@@ -112,18 +112,25 @@ public class ConsoleSink(bool assumeYes) : IOperationSink
         int name = Math.Clamp(packages.Max(p => p.Package.Name.Length), 4, 40);
         int id = Math.Clamp(packages.Max(p => p.Package.Id.Length), 2, 44);
 
-        Console.WriteLine($"   {"Name".PadRight(name)}  {"Id".PadRight(id)}  {"Installed",-16}  {"Available",-16}  Source");
+        // "In major" only when some package's newest is a new major with an update still in its own.
+        bool inMajor = packages.Any(p => p.Package.AvailableInMajor is not null);
+        string inMajorHeader = inMajor ? $"{"In major",-16}  " : string.Empty;
+        Console.WriteLine($"   {"Name".PadRight(name)}  {"Id".PadRight(id)}  {"Installed",-16}  {"Available",-16}  {inMajorHeader}Source");
 
         foreach (ListedPackage p in packages)
         {
             string flag = p.IsStoreManaged ? "S" : p.IsHeld ? "H" : p.Package.CheckProblem is not null ? "?" : p.Package.HasUpdate ? "*" : " ";
             ConsoleColor color = flag switch { "*" => ConsoleColor.White, "H" or "S" => ConsoleColor.DarkYellow, "?" => ConsoleColor.Red, _ => ConsoleColor.Gray };
+            string inMajorCell = inMajor ? $"{Fit(p.Package.AvailableInMajor ?? "", 16)}  " : string.Empty;
 
-            Line(color, $" {flag} {Fit(p.Package.Name, name)}  {Fit(p.Package.Id, id)}  {Fit(p.Package.InstalledVersion, 16)}  {Fit(p.Package.AvailableVersion ?? "", 16)}  {p.Package.Catalog}");
+            Line(color, $" {flag} {Fit(p.Package.Name, name)}  {Fit(p.Package.Id, id)}  {Fit(p.Package.InstalledVersion, 16)}  {Fit(p.Package.AvailableVersion ?? "", 16)}  {inMajorCell}{p.Package.Catalog}");
         }
 
         Console.WriteLine();
         Line(ConsoleColor.DarkGray, "* update available   H held (skipped by upgrade --all)   S updates via the Microsoft Store   ? could not be checked");
+
+        if (inMajor)
+            Line(ConsoleColor.DarkGray, "In major: the newest version in the installed major, when Available is a new one - upgrade <id> --within major");
         Line(ConsoleColor.Gray, $"{packages.Count} package(s), {packages.Count(p => p.Package.HasUpdate)} with updates, {packages.Count(p => p.IsHeld)} held.");
     }
 
@@ -384,6 +391,7 @@ public sealed class JsonLinesSink(bool assumeYes) : ConsoleSink(assumeYes)
             ["name"] = p.Name,
             ["installed"] = p.InstalledVersion,
             ["available"] = p.AvailableVersion,
+            ["availableInMajor"] = p.AvailableInMajor,
             ["catalog"] = p.Catalog,
             ["kind"] = AppKinds.CliName(listed.Kind),
             ["publisher"] = p.Publisher,

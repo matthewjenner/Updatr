@@ -44,6 +44,25 @@ public static partial class EcosystemParsers
             .ToDictionary(p => p.Name, p => p.Value.GetProperty("latest").GetString()!, StringComparer.Ordinal);
     }
 
+    /// <summary>
+    /// <c>npm view &lt;name&gt; versions --json</c>: an array of versions - or a bare string when the
+    /// package has only one. Empty output means none.
+    /// </summary>
+    public static IReadOnlyList<string> NpmVersions(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return [];
+
+        using JsonDocument doc = Parse(json);
+
+        return doc.RootElement.ValueKind switch
+        {
+            JsonValueKind.Array => [.. doc.RootElement.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!)],
+            JsonValueKind.String => [doc.RootElement.GetString()!],
+            _ => [],
+        };
+    }
+
     // ---- pipx / PyPI ----------------------------------------------------------------------
 
     /// <summary><c>pipx list --json</c>: <c>{ "venvs": { name: { "metadata": { "main_package": { "package", "package_version" } } } } }</c>.</summary>
@@ -98,19 +117,17 @@ public static partial class EcosystemParsers
     }
 
     /// <summary>NuGet flat container (<c>/v3-flatcontainer/{id}/index.json</c>): the newest stable version.</summary>
-    public static string? NuGetLatestStable(string json)
+    public static string? NuGetLatestStable(string json) => VersionLine.NewestStable(NuGetVersions(json));
+
+    /// <summary>NuGet flat container (<c>/v3-flatcontainer/{id}/index.json</c>): every listed version.</summary>
+    public static IReadOnlyList<string> NuGetVersions(string json)
     {
         using JsonDocument doc = Parse(json);
 
         if (!doc.RootElement.TryGetProperty("versions", out JsonElement versions))
-            return null;
+            return [];
 
-        return versions.EnumerateArray()
-            .Select(v => v.GetString())
-            .OfType<string>()
-            .Where(VersionComparer.IsStable)
-            .OrderBy(v => v, VersionComparer.Instance)
-            .LastOrDefault();
+        return [.. versions.EnumerateArray().Select(v => v.GetString()).OfType<string>()];
     }
 
     // ---- PowerShell Gallery ----------------------------------------------------------------

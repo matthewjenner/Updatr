@@ -23,7 +23,7 @@ public enum RowStatus
 public sealed partial class PackageRowViewModel(ListedPackage listed) : ObservableObject, ISelectableRow
 {
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Name), nameof(Id), nameof(Publisher), nameof(KindLabel), nameof(KindKey), nameof(SourceKey), nameof(StatusKey), nameof(Installed), nameof(Available), nameof(Catalog), nameof(Status), nameof(StatusDetail), nameof(Kind), nameof(CanUpgrade), nameof(CanReinstall))]
+    [NotifyPropertyChangedFor(nameof(Name), nameof(Id), nameof(Publisher), nameof(KindLabel), nameof(KindKey), nameof(SourceKey), nameof(StatusKey), nameof(Installed), nameof(Available), nameof(AvailableInMajor), nameof(Catalog), nameof(Status), nameof(StatusDetail), nameof(Kind), nameof(CanUpgrade), nameof(CanReinstall))]
     public partial ListedPackage Listed { get; set; } = listed;
 
     [ObservableProperty]
@@ -75,7 +75,15 @@ public sealed partial class PackageRowViewModel(ListedPackage listed) : Observab
 
     public string Available => P.AvailableVersion ?? (P.NewerVersionNeedsFreshInstall is { } v ? $"{v} (fresh install)" : string.Empty);
 
-    public string Catalog => P.ManagedBy ?? P.Catalog ?? (P.IsManaged ? string.Empty : "not in winget");
+    /// <summary>
+    /// "10.x: 10.0.7" under a new-major <see cref="Available"/> - what "within current major" would
+    /// install instead. Empty when there is no second choice.
+    /// </summary>
+    public string AvailableInMajor => P.AvailableInMajor is { } v && VersionLine.Major(P.InstalledVersion) is { } major
+        ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{major}.x: {v}")
+        : string.Empty;
+
+    public string Catalog =>P.ManagedBy ?? P.Catalog ?? (P.IsManaged ? string.Empty : "not in winget");
 
     /// <summary>True when "upgrade" would do something for this row.</summary>
     public bool CanUpgrade => P.HasUpdate && P.ManagedBy is null && !Listed.IsStoreManaged;

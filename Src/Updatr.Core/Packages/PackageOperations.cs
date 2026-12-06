@@ -82,9 +82,25 @@ public sealed class ListPackages(IReadOnlyList<IPackageSource> sources, Func<Can
     }
 }
 
+/// <summary>Which version an upgrade goes to.</summary>
+public enum UpgradeTarget
+{
+    /// <summary>The newest version, whatever its major.</summary>
+    Latest,
+
+    /// <summary>
+    /// The newest version in the major that is installed (10.0.7, not 11.0.1). Packages whose only
+    /// update is a new major are skipped and say so.
+    /// </summary>
+    WithinMajor,
+}
+
 /// <summary>Which packages an upgrade or reinstall applies to. Exactly one of the three ways.</summary>
 public sealed record PackageSelection
 {
+    /// <summary>Upgrade only: which version to go to.</summary>
+    public UpgradeTarget Target { get; init; }
+
     /// <summary>Packages already listed (the GUI's selection).</summary>
     public IReadOnlyList<InstalledPackage>? Packages { get; init; }
 
@@ -201,24 +217,34 @@ public sealed class PackageBatch(
         string verb = action.ToString();
         List<ItemFinished> finished = [];
         List<InstalledPackage> targets = await ResolveAsync(action, selection, sink, finished, cancellationToken).ConfigureAwait(false);
+        bool withinMajor = action == Action.Upgrade && selection.Target == UpgradeTarget.WithinMajor;
+
+        if (withinMajor)
+            targets = KeepWithinMajor(targets, sink, finished);
 
         if (targets.Count == 0)
             return new RunSummary(verb, finished, timer.Elapsed);
 
         string note = action switch
         {
+            Action.Upgrade when withinMajor => "Each app is upgraded in place, one at a time, to the newest version in the major it has now.",
             Action.Upgrade => "Each app is upgraded in place, one at a time.",
             Action.Reinstall => "Each app's installer runs again for the version it already has, to repair it. Nothing is upgraded.",
             Action.Uninstall => "Each app's own uninstaller runs. Leftover files and settings are not touched.",
             _ => "Each app is uninstalled, then its newest version installed. Its settings usually survive (they are not touched); the app is missing for the minutes in between.",
         };
 
-        string title = action == Action.FreshInstall ? $"Fresh install {targets.Count} package(s)?" : $"{verb} {targets.Count} package(s)?";
+        string title = action switch
+        {
+            Action.FreshInstall => $"Fresh install {targets.Count} package(s)?",
+            Action.Upgrade when withinMajor => $"Upgrade {targets.Count} package(s) within their current major?",
+            _ => $"{verb} {targets.Count} package(s)?",
+        };
         Confirmation confirmation = new(title, note)
         {
             Items = [.. targets.Select(p => new ConfirmationItem(p.Name, p.Id, p.InstalledVersion, action switch
             {
-                Action.Upgrade => p.AvailableVersion,
+                Action.Upgrade => p.TargetVersion ?? p.AvailableVersion,
                 Action.Reinstall => p.InstalledVersion,
                 Action.Uninstall => "Removed",
                 _ => p.NewerVersionNeedsFreshInstall ?? p.AvailableVersion ?? "Newest",
@@ -560,6 +586,33 @@ public sealed class PackageBatch(
         }
 
         return chosen;
+    }
+
+    /// <summary>
+    /// "Within current major": each package goes to its newest version in the installed major. One
+    /// whose newest is already in that major upgrades as usual; one whose only update is a new major
+    /// is skipped, naming that major, so it is listed rather than silently dropped.
+    /// </summary>
+    private static List<InstalledPackage> KeepWithinMajor(List<InstalledPackage> targets, IOperationSink sink, List<ItemFinished> finished)
+    {
+        List<InstalledPackage> kept = [];
+
+        foreach (InstalledPackage p in targets)
+        {
+            if (p.UpdateWithinMajor is not { } version)
+            {
+                string why = VersionLine.Major(p.InstalledVersion) is { } major && VersionLine.Major(p.AvailableVersion) is not null
+                    ? $"No update within {major.ToString(System.Globalization.CultureInfo.InvariantCulture)}.x - only a new major ({p.AvailableVersion}); use Upgrade to latest"
+                    : $"Its versions have no major number to stay within ({p.InstalledVersion} -> {p.AvailableVersion}); use Upgrade to latest";
+                Finish(sink, finished, p, PackageOutcome.Skipped(why));
+            }
+            else
+            {
+                kept.Add(version == p.AvailableVersion ? p : p with { TargetVersion = version });
+            }
+        }
+
+        return kept;
     }
 
     private static void Finish(IOperationSink sink, List<ItemFinished> finished, InstalledPackage package, PackageOutcome outcome)

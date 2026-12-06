@@ -104,6 +104,11 @@ public static class CliApp
         Option<bool> includeUnknown = new("--include-unknown") { Description = "With --all: include packages whose installed version is unknown." };
         Option<string[]> allSources = new("--source") { Description = "With --all: only these sources (repeatable).", AllowMultipleArgumentsPerToken = true };
         Option<string[]> allKinds = new("--kind") { Description = "With --all: only these kinds - apps, games, runtimes, drivers, windows, developer (repeatable).", AllowMultipleArgumentsPerToken = true };
+        Option<string?> within = new("--within")
+        {
+            Description = "\"major\": go to the newest version in the major each package has now (10.0.7, not 11.0.1). Packages with only a new major are skipped.",
+        };
+        within.AcceptOnlyFromAmong("major");
 
         Command command = new("upgrade", "Upgrade named packages, or all of them with --all. One installer at a time.");
         command.Arguments.Add(ids);
@@ -112,6 +117,7 @@ public static class CliApp
         command.Options.Add(includeUnknown);
         command.Options.Add(allSources);
         command.Options.Add(allKinds);
+        command.Options.Add(within);
 
         command.SetAction((parse, cancellationToken) => RunAsync(parse, cancellationToken, async (host, sink) =>
         {
@@ -132,6 +138,7 @@ public static class CliApp
                 IncludeUnknown = parse.GetValue(includeUnknown),
                 Sources = parse.GetValue(allSources) is { Length: > 0 } sources ? sources : null,
                 Kinds = ParseKinds(parse.GetValue(allKinds)),
+                Target = parse.GetValue(within) is "major" ? UpgradeTarget.WithinMajor : UpgradeTarget.Latest,
             };
 
             RunSummary summary = await host.Upgrade.RunAsync(selection, sink, cancellationToken).ConfigureAwait(false);

@@ -22,15 +22,36 @@ public sealed class NpmSource(IProcessRunner processes) : ToolSource(processes, 
         // npm exits 1 when something is outdated - the JSON is still the answer.
         ProcessResult outdated = await RunToolAsync(["outdated", "-g", "--json"], cancellationToken).ConfigureAwait(false);
         IReadOnlyDictionary<string, string> latest = EcosystemParsers.NpmOutdated(outdated.StandardOutput);
+        IReadOnlyList<ToolPackage> installed = EcosystemParsers.NpmList(list.StandardOutput);
 
-        return [.. EcosystemParsers.NpmList(list.StandardOutput).Select(p => Package(p.Name, p.Version, latest.GetValueOrDefault(p.Name)))];
+        // Only packages whose newest is a new major need their version history (for "within current
+        // major"); one small npm call each, and usually there are none.
+        IEnumerable<string> newMajor = installed
+            .Where(p => latest.GetValueOrDefault(p.Name) is { } l && VersionComparer.IsNewer(l, p.Version) && !VersionLine.SameMajor(l, p.Version))
+            .Where(p => EcosystemParsers.IsSafePackageName(p.Name))
+            .Select(p => p.Name);
+
+        IReadOnlyDictionary<string, IReadOnlyList<string>?> versions = await LookupAllAsync<IReadOnlyList<string>>(newMajor, async (name, ct) =>
+        {
+            try
+            {
+                ProcessResult view = await RunToolAsync(["view", name, "versions", "--json"], ct).ConfigureAwait(false);
+                return view.ExitCode == 0 ? EcosystemParsers.NpmVersions(view.StandardOutput) : null;
+            }
+            catch (TimeoutException)
+            {
+                return null; // The update to latest is still offered; just not the in-major one.
+            }
+        }, cancellationToken).ConfigureAwait(false);
+
+        return [.. installed.Select(p => Package(p.Name, p.Version, latest.GetValueOrDefault(p.Name), versions: versions.GetValueOrDefault(p.Name)))];
     }
 
     protected override string? PackageNameOf(PackageSourceRef source) => (source as NpmSourceRef)?.Package;
 
     protected override IReadOnlyList<string> InstallArguments(string name) => ["install", "-g", name];
 
-    protected override IReadOnlyList<string> UpgradeArguments(InstalledPackage package) => ["install", "-g", $"{package.Id}@latest"];
+    protected override IReadOnlyList<string> UpgradeArguments(InstalledPackage package) => ["install", "-g", $"{package.Id}@{package.TargetVersion ?? "latest"}"];
 
     protected override IReadOnlyList<string> ReinstallArguments(InstalledPackage package) => ["install", "-g", $"{package.Id}@{package.InstalledVersion}", "--force"];
 
@@ -78,26 +99,28 @@ public sealed class DotnetToolSource(IProcessRunner processes, HttpClient http) 
         ProcessResult list = await RunToolAsync(["tool", "list", "-g"], cancellationToken).ConfigureAwait(false);
         IReadOnlyList<ToolPackage> installed = EcosystemParsers.DotnetToolList(list.StandardOutput);
 
-        IReadOnlyDictionary<string, string?> latest = await LookupAllAsync(installed.Select(p => p.Name), async (name, ct) =>
+        // Every version, not just the newest: the same small file serves "within current major".
+        IReadOnlyDictionary<string, IReadOnlyList<string>?> versions = await LookupAllAsync<IReadOnlyList<string>>(installed.Select(p => p.Name), async (name, ct) =>
         {
             using HttpResponseMessage response = await http.GetAsync($"https://api.nuget.org/v3-flatcontainer/{name.ToLowerInvariant()}/index.json", ct).ConfigureAwait(false);
 
             // 404: not on nuget.org (a private feed, or a tool you built) - no update information.
             return response.IsSuccessStatusCode
-                ? EcosystemParsers.NuGetLatestStable(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false))
+                ? EcosystemParsers.NuGetVersions(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false))
                 : null;
         }, cancellationToken).ConfigureAwait(false);
 
-        return [.. installed.Select(p => latest.GetValueOrDefault(p.Name) is null
-            ? Package(p.Name, p.Version, null) with { IsManaged = false, Catalog = "dotnet tool (not on nuget.org)" }
-            : Package(p.Name, p.Version, latest[p.Name]))];
+        return [.. installed.Select(p => versions.GetValueOrDefault(p.Name) is { } all && VersionLine.NewestStable(all) is { } latest
+            ? Package(p.Name, p.Version, latest, versions: all)
+            : Package(p.Name, p.Version, null) with { IsManaged = false, Catalog = "dotnet tool (not on nuget.org)" })];
     }
 
     protected override string? PackageNameOf(PackageSourceRef source) => (source as DotnetToolSourceRef)?.Package;
 
     protected override IReadOnlyList<string> InstallArguments(string name) => ["tool", "install", "-g", name];
 
-    protected override IReadOnlyList<string> UpgradeArguments(InstalledPackage package) => ["tool", "update", "-g", package.Id];
+    protected override IReadOnlyList<string> UpgradeArguments(InstalledPackage package)
+        => package.TargetVersion is { } version ? ["tool", "update", "-g", package.Id, "--version", version] : ["tool", "update", "-g", package.Id];
 
     protected override IReadOnlyList<string> ReinstallArguments(InstalledPackage package)
         => ["tool", "update", "-g", package.Id, "--version", package.InstalledVersion, "--allow-downgrade"];

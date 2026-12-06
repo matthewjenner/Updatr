@@ -61,6 +61,24 @@ public sealed class EcosystemParsersTests
     }
 
     [Fact]
+    public void NuGetVersionsListsEveryVersion()
+    {
+        const string json = """{ "versions": [ "10.0.1", "10.0.7", "11.0.0-rc.1", "11.0.1" ] }""";
+
+        EcosystemParsers.NuGetVersions(json).Should().Equal("10.0.1", "10.0.7", "11.0.0-rc.1", "11.0.1");
+        EcosystemParsers.NuGetVersions("{}").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("""[ "1.0.0", "1.2.0", "2.0.0" ]""", 3)]
+    [InlineData("\"1.0.0\"", 1)] // npm prints a bare string when there is only one version.
+    [InlineData("", 0)]
+    public void NpmVersionsReadsArrayOrSingleString(string json, int count)
+    {
+        EcosystemParsers.NpmVersions(json).Should().HaveCount(count);
+    }
+
+    [Fact]
     public void PipxListReadsMainPackages()
     {
         const string json = """

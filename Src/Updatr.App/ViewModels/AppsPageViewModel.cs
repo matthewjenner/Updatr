@@ -97,13 +97,14 @@ public sealed partial class AppsPageViewModel : PageViewModel
     public partial string SearchText { get; set; } = string.Empty;
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(UpgradeCheckedCommand), nameof(UpgradeAllCommand), nameof(ReinstallCheckedCommand),
+    [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(UpgradeCheckedCommand), nameof(UpgradeCheckedWithinMajorCommand), nameof(UpgradeAllCommand),
+        nameof(UpgradeAllWithinMajorCommand), nameof(ReinstallCheckedCommand),
         nameof(FreshInstallCheckedCommand), nameof(UninstallCheckedCommand), nameof(HoldCheckedCommand), nameof(UnholdCheckedCommand), nameof(CancelCommand))]
     public partial bool IsBusy { get; set; }
 
     /// <summary>Selected rows on screen - what the "selected" actions take.</summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(UpgradeCheckedCommand), nameof(ReinstallCheckedCommand), nameof(FreshInstallCheckedCommand), nameof(UninstallCheckedCommand),
+    [NotifyCanExecuteChangedFor(nameof(UpgradeCheckedCommand), nameof(UpgradeCheckedWithinMajorCommand), nameof(ReinstallCheckedCommand), nameof(FreshInstallCheckedCommand), nameof(UninstallCheckedCommand),
         nameof(HoldCheckedCommand), nameof(UnholdCheckedCommand))]
     public partial int SelectedCount { get; set; }
 
@@ -129,6 +130,10 @@ public sealed partial class AppsPageViewModel : PageViewModel
     /// <summary>"Upgrade all shown (N)": what "upgrade all" would take from the rows on screen.</summary>
     [ObservableProperty]
     public partial string UpgradeAllText { get; set; } = "Upgrade all shown";
+
+    /// <summary>"Upgrade all shown within current major (N)": how many of those have an update in their major.</summary>
+    [ObservableProperty]
+    public partial string UpgradeAllWithinMajorText { get; set; } = "Upgrade all shown within current major";
 
     [ObservableProperty]
     public partial string UninstallText { get; set; } = "Uninstall selected";
@@ -207,16 +212,29 @@ public sealed partial class AppsPageViewModel : PageViewModel
     private Task UpgradeCheckedAsync()
         => RunBatchAsync("Upgrading", (sink, ct) => _host.Upgrade.RunAsync(new PackageSelection { Packages = Checked() }, sink, ct));
 
+    /// <summary>The selection, each to the newest version in the major it has now (10.0.7, not 11.0.1).</summary>
+    [RelayCommand(CanExecute = nameof(CanActOnSelection))]
+    private Task UpgradeCheckedWithinMajorAsync()
+        => RunBatchAsync("Upgrading within current major", (sink, ct) =>
+            _host.Upgrade.RunAsync(new PackageSelection { Packages = Checked(), Target = UpgradeTarget.WithinMajor }, sink, ct));
+
     /// <summary>
     /// "Upgrade all" for what is on screen: the filters and search narrow it, and the usual rules
     /// (holds, Store, launchers, unknown versions) still apply within it. With nothing filtered it
     /// is every update, as before.
     /// </summary>
     [RelayCommand(CanExecute = nameof(Idle))]
-    private Task UpgradeAllAsync()
+    private Task UpgradeAllAsync() => UpgradeShownAsync(UpgradeTarget.Latest);
+
+    /// <summary>"Upgrade all shown", each to the newest version in its current major.</summary>
+    [RelayCommand(CanExecute = nameof(Idle))]
+    private Task UpgradeAllWithinMajorAsync() => UpgradeShownAsync(UpgradeTarget.WithinMajor);
+
+    private Task UpgradeShownAsync(UpgradeTarget target)
     {
         List<ListedPackage> shown = [.. Shown().Select(r => r.Listed)];
-        return RunBatchAsync("Upgrading everything shown", (sink, ct) => _host.Upgrade.RunAsync(new PackageSelection { All = true, Within = shown }, sink, ct));
+        string what = target == UpgradeTarget.WithinMajor ? "Upgrading everything shown within its current major" : "Upgrading everything shown";
+        return RunBatchAsync(what, (sink, ct) => _host.Upgrade.RunAsync(new PackageSelection { All = true, Within = shown, Target = target }, sink, ct));
     }
 
     [RelayCommand(CanExecute = nameof(CanActOnSelection))]
@@ -455,6 +473,8 @@ public sealed partial class AppsPageViewModel : PageViewModel
         Counts = string.Create(CultureInfo.CurrentCulture, $"{Rows.Count} installed - {updates} with updates - {held} held - {launcher} managed by game launchers{selection}");
         SelectedCount = selected - hidden;
         UpgradeAllText = string.Create(CultureInfo.CurrentCulture, $"Upgrade all shown ({Shown().Count(UpgradesInAll)})");
+        UpgradeAllWithinMajorText = string.Create(CultureInfo.CurrentCulture,
+            $"Upgrade all shown within current major ({Shown().Count(r => UpgradesInAll(r) && r.Listed.Package.UpdateWithinMajor is not null)})");
         UninstallText = SelectedCount == 0 ? "Uninstall selected" : string.Create(CultureInfo.CurrentCulture, $"Uninstall {SelectedCount} selected");
         Filters.Recount([.. Rows]);
 

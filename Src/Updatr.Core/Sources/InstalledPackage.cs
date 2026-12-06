@@ -32,6 +32,19 @@ public sealed record InstalledPackage
     public string? AvailableVersion { get; init; }
 
     /// <summary>
+    /// When <see cref="AvailableVersion"/> is a new major (11.0.1 over an installed 10.0.1): the newest
+    /// version still in the installed major (10.0.7), if there is one. Only sources that can install
+    /// a given version fill it in - see <see cref="VersionLine.InMajorUpdate"/>.
+    /// </summary>
+    public string? AvailableInMajor { get; init; }
+
+    /// <summary>
+    /// The exact version an upgrade installs; null means the newest. Set by the batch for an
+    /// "upgrade within current major" run, never by a source - only to an <see cref="AvailableInMajor"/>.
+    /// </summary>
+    public string? TargetVersion { get; init; }
+
+    /// <summary>
     /// A newer version exists but cannot be applied as an in-place upgrade - typically because the
     /// new version uses a different installer technology (exe to MSI, MSI to MSIX). winget would
     /// fail with <c>0x8A15008E</c>; it needs an uninstall and a fresh install instead.
@@ -75,6 +88,14 @@ public sealed record InstalledPackage
     public PackageKey Key => new(Source, Id);
 
     public bool HasUpdate => AvailableVersion is not null;
+
+    /// <summary>
+    /// The update that keeps the installed major: the newest version when it is in the same major,
+    /// else <see cref="AvailableInMajor"/>. Null when there is none, or the versions have no major.
+    /// </summary>
+    public string? UpdateWithinMajor => AvailableVersion is null
+        ? null
+        : VersionLine.SameMajor(AvailableVersion, InstalledVersion) ? AvailableVersion : AvailableInMajor;
 
     /// <summary>Installed version the source cannot read - upgrades from it are unreliable.</summary>
     public bool HasUnknownVersion => string.IsNullOrWhiteSpace(InstalledVersion)

@@ -204,6 +204,10 @@ dotnet test                         # MTP runner (global.json)
 - **Add an ecosystem source:** derive `ToolSource` (or implement `IPackageSource` if it is native),
   put its output parsers in `EcosystemParsers` with tests on real captured output, add it to
   `UpdatrHost.Sources`, and its filter label to `AppKinds.SourceLabel` and `PackageFilters.Sources`.
+- **Support "upgrade within current major" in a source:** pass the published versions to
+  `ToolSource.Package(..., versions:)` (or set `AvailableInMajor` via `VersionLine.InMajorUpdate`)
+  and install `InstalledPackage.TargetVersion` when it is set. Never fill `AvailableInMajor` in a
+  source that ignores `TargetVersion` - the batch would install latest while promising 10.x.
 - **Sort a package into the right kind:** adjust the patterns in `AppKinds` (Core) and add the real
   name to `AppKindsTests`. Kinds only drive filters and the Kind column, never what Updatr does.
 - **Add a filter to a list:** a `FilterGroupViewModel` (title, options, key-of-row) in the page's

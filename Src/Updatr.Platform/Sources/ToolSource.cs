@@ -103,18 +103,28 @@ public abstract class ToolSource(IProcessRunner processes, string program) : IPa
     protected async Task<ProcessResult> RunToolAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
         => await Processes.RunAsync(ToolPath ?? throw new InvalidOperationException($"{program} is not installed"), arguments, ListTimeout, cancellationToken).ConfigureAwait(false);
 
-    /// <summary>Builds an installed-package row for this source.</summary>
-    protected InstalledPackage Package(string name, string installed, string? latest, string? problem = null) => new()
+    /// <summary>
+    /// Builds an installed-package row for this source. Pass every published version as
+    /// <paramref name="versions"/> when the source can install a given one: a newest version in a
+    /// new major then also offers the newest in the installed major.
+    /// </summary>
+    protected InstalledPackage Package(string name, string installed, string? latest, string? problem = null, IReadOnlyCollection<string>? versions = null)
     {
-        Source = Id,
-        Id = name,
-        Name = name,
-        InstalledVersion = installed,
-        AvailableVersion = VersionComparer.IsNewer(latest, installed) ? latest : null,
-        Catalog = DisplayName,
-        Scope = InstallScope.User,
-        CheckProblem = problem,
-    };
+        string? available = VersionComparer.IsNewer(latest, installed) ? latest : null;
+
+        return new()
+        {
+            Source = Id,
+            Id = name,
+            Name = name,
+            InstalledVersion = installed,
+            AvailableVersion = available,
+            AvailableInMajor = versions is null ? null : VersionLine.InMajorUpdate(installed, available, versions),
+            Catalog = DisplayName,
+            Scope = InstallScope.User,
+            CheckProblem = problem,
+        };
+    }
 
     private async Task<PackageOutcome> RunActionAsync(InstalledPackage package, IReadOnlyList<string> arguments, IOperationSink sink, string itemId)
     {
@@ -123,7 +133,9 @@ public abstract class ToolSource(IProcessRunner processes, string program) : IPa
 
         // npm, pipx, and code are .cmd files: cmd.exe re-parses their arguments, so only names and
         // versions that cannot carry shell syntax are ever passed (EcosystemParsers.IsSafePackageName).
-        if (!EcosystemParsers.IsSafePackageName(package.Id) || (package.InstalledVersion.Length > 0 && !EcosystemParsers.IsSafeVersion(package.InstalledVersion)))
+        if (!EcosystemParsers.IsSafePackageName(package.Id)
+            || (package.InstalledVersion.Length > 0 && !EcosystemParsers.IsSafeVersion(package.InstalledVersion))
+            || (package.TargetVersion is { } target && !EcosystemParsers.IsSafeVersion(target)))
             return PackageOutcome.Failed($"Refusing to pass '{package.Id}' to {program}: unexpected characters in the name or version");
 
         sink.Report(new ProgressReported(itemId, null, Message: $"Running {program}"));
@@ -148,15 +160,16 @@ public abstract class ToolSource(IProcessRunner processes, string program) : IPa
     }
 
     /// <summary>Runs <paramref name="lookup"/> for each name, bounded, keeping failures as nulls.</summary>
-    protected static async Task<IReadOnlyDictionary<string, string?>> LookupAllAsync(
-        IEnumerable<string> names, Func<string, CancellationToken, Task<string?>> lookup, CancellationToken cancellationToken)
+    protected static async Task<IReadOnlyDictionary<string, T?>> LookupAllAsync<T>(
+        IEnumerable<string> names, Func<string, CancellationToken, Task<T?>> lookup, CancellationToken cancellationToken)
+        where T : class
     {
-        Dictionary<string, string?> latest = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, T?> latest = new(StringComparer.OrdinalIgnoreCase);
         Lock gate = new();
 
         await Parallel.ForEachAsync(names, new ParallelOptions { MaxDegreeOfParallelism = LookupParallelism, CancellationToken = cancellationToken }, async (name, ct) =>
         {
-            string? version;
+            T? version;
 
             try
             {

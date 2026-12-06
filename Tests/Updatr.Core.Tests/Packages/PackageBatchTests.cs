@@ -89,6 +89,35 @@ public sealed class PackageBatchTests
     }
 
     [Fact]
+    public async Task WithinMajorStaysInTheInstalledMajorAndSkipsNewMajorOnly()
+    {
+        (PackageBatch batch, FakeSource source) = Build(
+            Pkg("dotnet-ef", installed: "10.0.1", available: "11.0.1") with { AvailableInMajor = "10.0.7" },
+            Pkg("typescript", installed: "5.6.2", available: "5.9.3"),
+            Pkg("left-pad", installed: "1.3.0", available: "2.0.0"));
+        RecordingSink sink = new();
+
+        RunSummary summary = await batch.RunAsync(PackageBatch.Action.Upgrade,
+            new PackageSelection { All = true, Target = UpgradeTarget.WithinMajor }, sink, Ct);
+
+        source.Upgraded.Should().BeEquivalentTo("dotnet-ef", "typescript");
+        source.Targets["dotnet-ef"].Should().Be("10.0.7");
+        source.Targets["typescript"].Should().BeNull("its newest is already in its major - a normal upgrade");
+        summary.Items.Single(i => i.DisplayName == "left-pad").Outcome.Detail.Should().Contain("No update within 1.x").And.Contain("2.0.0");
+        sink.Confirmations.Single().Items.Single(i => i.Id == "dotnet-ef").Next.Should().Be("10.0.7");
+    }
+
+    [Fact]
+    public async Task LatestIgnoresTheInMajorChoice()
+    {
+        (PackageBatch batch, FakeSource source) = Build(Pkg("dotnet-ef", installed: "10.0.1", available: "11.0.1") with { AvailableInMajor = "10.0.7" });
+
+        await batch.RunAsync(PackageBatch.Action.Upgrade, new PackageSelection { Ids = ["dotnet-ef"] }, new RecordingSink(), Ct);
+
+        source.Targets["dotnet-ef"].Should().BeNull();
+    }
+
+    [Fact]
     public async Task ALauncherGameIsNeverTouchedEvenWhenNamed()
     {
         (PackageBatch batch, FakeSource source) = Build(Pkg("Steam App 730", managedBy: "Steam"));
@@ -367,11 +396,15 @@ public sealed class PackageBatchTests
         public Task<InstalledPackage?> FindInstalledAsync(string id, CancellationToken cancellationToken)
             => Task.FromResult(!_gone.Contains(id) && installed.FirstOrDefault(p => p.Id == id) is { } p ? p with { InstalledVersion = _versions[id] } : null);
 
+        /// <summary>Id to the version each upgrade was asked for (null = newest).</summary>
+        public Dictionary<string, string?> Targets { get; } = [];
+
         public Task<PackageOutcome> UpgradeAsync(InstalledPackage package, IOperationSink sink, CancellationToken cancellationToken)
         {
             Upgraded.Add(package.Id);
+            Targets[package.Id] = package.TargetVersion;
 
-            if (!Staged.Contains(package.Id) && package.AvailableVersion is { } target)
+            if (!Staged.Contains(package.Id) && (package.TargetVersion ?? package.AvailableVersion) is { } target)
                 _versions[package.Id] = target;
 
             OnUpgrade?.Invoke(package);
