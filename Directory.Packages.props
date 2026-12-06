@@ -10,23 +10,23 @@
 
   <ItemGroup>
     <!-- UI -->
-    <PackageVersion Include="Avalonia" Version="12.1.4" />
-    <PackageVersion Include="Avalonia.Desktop" Version="12.1.4" />
-    <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.1.4" />
-    <PackageVersion Include="Avalonia.Fonts.Inter" Version="12.1.4" />
-    <!-- Versioned separately from Avalonia; 12.1.2 is the latest stable for the 12.1 line. -->
+    <PackageVersion Include="Avalonia" Version="12.2.1" />
+    <PackageVersion Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageVersion Include="Avalonia.Fonts.Inter" Version="12.2.1" />
+    <!-- Versioned separately from Avalonia; 12.1.2 is its latest stable. -->
     <PackageVersion Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
     <PackageVersion Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
 
-    <!-- CLI -->
-    <PackageVersion Include="System.CommandLine" Version="2.0.13" />
+    <!-- CLI. 3.x ships with .NET 11 (STS); stay on the 2.0.x line, which tracks .NET 10 LTS. -->
+    <PackageVersion Include="System.CommandLine" Version="2.0.15" />
 
     <!-- Windows -->
     <PackageVersion Include="Microsoft.WindowsPackageManager.ComInterop" Version="1.29.380" />
 
     <!-- Tests -->
-    <PackageVersion Include="xunit.v3" Version="4.0.2" />
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
     <PackageVersion Include="AwesomeAssertions" Version="9.6.0" />
   </ItemGroup>
 </Project>
